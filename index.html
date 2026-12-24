@@ -1,0 +1,34 @@
+<!doctype html><html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>İlan Takip</title>
+<style>
+body{margin:0;font:14px/1.45 system-ui,sans-serif;background:#eef3f2;color:#1d2b2f}
+header{background:#12343b;color:#fff;padding:14px 18px;font-size:22px;font-weight:700}
+.f{display:flex;flex-wrap:wrap;gap:8px;padding:12px}input,select{font:inherit;padding:8px;border:1px solid #b9c9c9;border-radius:6px}
+.t{overflow-x:auto;padding:0 12px}table{border-collapse:collapse;width:100%;min-width:760px;background:#fff}
+th,td{padding:9px;border-bottom:1px solid #dbe5e4;text-align:left;vertical-align:top}th{background:#e9a23b}a{color:#0b6472}
+</style></head><body>
+<header>İlan Takip</header>
+<div class="f"><input id="ara" placeholder="Ara: bakanlık, branş, P94, bilişim">
+<select id="sira"><option value="-1">Önce yeni</option><option value="1">Önce eski</option></select><span id="say"></span></div>
+<div id="liste" style="padding:0 12px;max-width:860px"></div>
+<p style="padding:0 12px">Özetler yapay zekayla hazırlanır, hata olabilir. Resmî ilandan doğrula.</p>
+<script>
+const $=id=>document.getElementById(id), kucuk=s=>s.toLocaleLowerCase('tr');
+let ilanlar=[];
+function ekle(tur,yazi,ust){const e=ust.appendChild(document.createElement(tur));e.textContent=yazi;return e}
+function ciz(){
+ const q=kucuk($('ara').value);
+ const s=ilanlar.filter(i=>kucuk(JSON.stringify(i)).includes(q)).sort((a,b)=>$('sira').value*(a.zaman_-b.zaman_));
+ $('liste').textContent='';$('say').textContent=s.length+' ilan';
+ for(const i of s){
+  const k=ekle('article','',$('liste'));k.style.cssText='background:#fff;border-left:5px solid #e9a23b;border-radius:8px;padding:14px;margin:12px 0';
+  ekle('h3',i.kurum+': '+i.baslik,k);ekle('p',i.aciklama,k);
+  const t=ekle('table','',k);t.style.minWidth='0';
+  [['Kontenjan',i.kontenjan],['Branş',i.branslar],['Puan türü',i.puan_turu],['Taban puan',i.taban_puan],['Son başvuru',i.son_basvuru],['Haber tarihi',i.tarih]].forEach(([ad,v])=>{const r=t.insertRow();ekle('td',ad,r);ekle('td',String(v),r)});
+  ekle('h4','Şartlar',k);const u=ekle('ul','',k);[].concat(i.sartlar).forEach(x=>ekle('li',x,u));
+  const a=ekle('a','Haberi aç',k);if(/^https:/.test(i.link))a.href=i.link;a.target='_blank';a.rel='noopener';
+ }
+}
+$('ara').oninput=$('sira').oninput=ciz;
+fetch('ozetler.json?'+Date.now()).then(r=>r.json()).then(v=>{ilanlar=Object.values(v).filter(i=>i.ilan_mi).map(i=>({...i,zaman_:Date.parse(i.tarih)||i.zaman*1000}));ciz()}).catch(()=>$('say').textContent='İlanlar henüz yüklenemedi.');
+</script></body></html>
