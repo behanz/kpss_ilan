@@ -52,7 +52,7 @@ METİN:
              {"contents": [{"parts": [{"text": istem}]}],
               "generationConfig": {"responseMimeType": "application/json"}},
              {"x-goog-api-key": os.environ["GEMINI_KEY"]})
-        o = json.loads(c["candidates"][0]["content"]["parts"][0]["text"])
+    o = json.loads(c["candidates"][0]["content"]["parts"][0]["text"])
     if isinstance(o, list):  # cevap liste gelirse tek kayıtta birleştir
         if not o:
             return {"ilan_mi": False}
