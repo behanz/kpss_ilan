@@ -42,7 +42,9 @@ Personel alımı ilanı değilse veya iptal ilanıysa ilan_mi false olsun.
 son_basvuru biçimi GG.AA.YYYY olsun.
 lise_durumu: en az bir kadroya lise/ortaöğretim mezunu başvurabiliyorsa "uygun"; tüm kadrolar ön lisans, lisans veya üstü istiyorsa "uygun_degil"; öğrenim şartı açık değilse veya emin değilsen "belirsiz".
 Metinde ilan ayrıntısı yoksa (ör. üyelik istiyorsa) ilan_mi true, lise_durumu "belirsiz" olsun. JSON biçimi:
-{{"ilan_mi":true,"lise_durumu":"","kurum":"bakanlık veya kurum","kontenjan":"","branslar":"","puan_turu":"","taban_puan":"","son_basvuru":"","sartlar":["her kadronun şartı ayrı madde, kadro adıyla"],"aciklama":"3-5 cümlelik geniş özet"}}
+{{"ilan_mi":true,"uygun_kadrolar":[{{"unvan":"","sart":"","lise_belli":true}}],"kurum":"bakanlık veya kurum","kontenjan":"","branslar":"","puan_turu":"","taban_puan":"","son_basvuru":"","sartlar":["her kadronun şartı ayrı madde, kadro adıyla"],"aciklama":"3-5 cümlelik geniş özet"}}
+uygun_kadrolar: YALNIZCA şu unvanlardan olan ve meslek lisesi bilişim teknolojileri (yazılım) mezununun başvurabileceği kadrolar: "Destek Personeli", "Bilgisayar Teknisyeni", "Büro Personeli", "Bilgisayar İşletmeni", "Veri Hazırlama ve Kontrol İşletmeni". unvan alanına bu adlardan birini aynen yaz.
+Ön lisans veya lisans (P93, P3) isteyen kadroları, başka bölüm şartı olanları ekleme. Unvan uyuyor ama öğrenim şartı yazmıyorsa ekle ve lise_belli false yap. Uyan yoksa boş liste ver.
 BAŞLIK: {baslik}
 METİN:
 {metin}"""
@@ -52,26 +54,36 @@ METİN:
              {"x-goog-api-key": os.environ["GEMINI_KEY"]})
     return json.loads(c["candidates"][0]["content"]["parts"][0]["text"])
 
-def mesaj(o, tekrar):
-    kisa = f"{o['kurum']}: {o['baslik']}\n{o['link']}"
-    if tekrar:
-        return "🔁 Daha önce bildirilmiş olabilir\n" + kisa
-    if o.get("lise_durumu") == "uygun_degil":
-        return "➖ Lise mezununa uygun görünmüyor\n" + kisa
-    etiket = "✅ LİSE: UYGUN" if o.get("lise_durumu") == "uygun" else "❓ LİSE DURUMU BELİRSİZ, KONTROL ET"
-    return (f"{etiket}\n{o['kurum']}: {o['baslik']}\n\n{o['aciklama']}\n\n"
-            f"Kontenjan: {o['kontenjan']}\nBranş: {o['branslar']}\nPuan türü: {o['puan_turu']}\n"
-            f"Taban puan: {o['taban_puan']}\nSon başvuru: {o['son_basvuru']}\n\nŞartlar:\n"
-            + "\n".join("• " + x for x in o["sartlar"]))[:3800] + f"\n\n{o['link']}"
+UNVANLAR = r"destek personeli|bilgisayar teknisyeni|büro personeli|bilgisayar işletmeni|veri hazırlama"
 
-def anahtar(o):  # iki sitedeki aynı ilanı yakalamak için
-    kurum = re.sub(r"rektörlüğü|başkanlığı|genel müdürlüğü|t\.c\.|\W", "", kucuk(str(o.get("kurum"))))
-    return kurum, str(o.get("son_basvuru")), re.sub(r"\D", "", str(o.get("kontenjan")))
+def kadrolar(o):
+    return [k for k in o.get("uygun_kadrolar") or [] if re.search(UNVANLAR, kucuk(str(k.get("unvan"))))]
+
+def suresi_gecti(o):
+    m = re.search(r"(\d{1,2})\.(\d{1,2})\.(20\d\d)", str(o.get("son_basvuru")))
+    return bool(m) and (int(m[3]), int(m[2]), int(m[1])) < time.localtime()[:3]
+
+def kurum_adi(o):
+    return re.sub(r"rektörlüğü|başkanlığı|genel müdürlüğü|t\.c\.|\W", "", kucuk(str(o.get("kurum"))))
+
+def ayni(a, b):  # aynı kurum ve (aynı son gün veya aynı kontenjan)
+    x, y = kurum_adi(a), kurum_adi(b)
+    if not x or not y or not (x in y or y in x):
+        return False
+    gun = lambda o: str(o.get("son_basvuru")) if re.search(r"\d", str(o.get("son_basvuru"))) else None
+    sayi = lambda o: re.sub(r"\D", "", str(o.get("kontenjan"))) or None
+    return bool((gun(a) and gun(a) == gun(b)) or (sayi(a) and sayi(a) == sayi(b)))
+
+def mesaj(o):
+    satirlar = [f"• {k['unvan']}: {k.get('sart', '')}" + ("" if k.get("lise_belli") else " (ÖĞRENİM ŞARTINI KONTROL ET)")
+                for k in kadrolar(o)]
+    return (f"✅ {o['kurum']}\n\n" + "\n".join(satirlar) +
+            f"\n\nToplam kontenjan: {o['kontenjan']}\nSon başvuru: {o['son_basvuru']}")[:3800] + f"\n\n{o['link']}"
 
 def kaynak1():
     for oge in ET.fromstring(indir(RSS).strip()).iter("item"):
         baslik = oge.findtext("title", "").strip()
-        if re.search(r"alım|alacak|alıyor", kucuk(baslik)):
+        if re.search(r"alım|alacak|alıyor", kucuk(baslik)) and not re.search(r"öğretim üyesi|öğretim elemanı|akademi", kucuk(baslik)):
             yield baslik, oge.findtext("link", "").strip(), oge.findtext("pubDate", "")[:16]
 
 def kaynak2():  # açık başvurular ilk sayfalarda, son güne göre sıralı
@@ -107,10 +119,10 @@ def calistir():
         try:
             o = ozetle(baslik, oku(link))
             o.update(baslik=baslik, link=link, zaman=time.time(), tarih=tarih)
-            if o["ilan_mi"]:
-                tekrar = any(v.get("ilan_mi") and anahtar(v) == anahtar(o) for v in kayit.values())
-                post(f"https://api.telegram.org/bot{os.environ['TELEGRAM_TOKEN']}/sendMessage",
-                     {"chat_id": os.environ["TELEGRAM_CHAT"], "text": mesaj(o, tekrar)})
+            if o["ilan_mi"] and kadrolar(o) and not suresi_gecti(o):
+                if not any(v.get("ilan_mi") and ayni(v, o) for v in kayit.values()):
+                    post(f"https://api.telegram.org/bot{os.environ['TELEGRAM_TOKEN']}/sendMessage",
+                         {"chat_id": os.environ["TELEGRAM_CHAT"], "text": mesaj(o)})
         except Exception as hata:
             print("HATA:", baslik, hata)
             hatalar += 1
