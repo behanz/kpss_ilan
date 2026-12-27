@@ -42,9 +42,10 @@ Personel alımı ilanı değilse veya iptal ilanıysa ilan_mi false olsun.
 son_basvuru biçimi GG.AA.YYYY olsun.
 lise_durumu: en az bir kadroya lise/ortaöğretim mezunu başvurabiliyorsa "uygun"; tüm kadrolar ön lisans, lisans veya üstü istiyorsa "uygun_degil"; öğrenim şartı açık değilse veya emin değilsen "belirsiz".
 Metinde ilan ayrıntısı yoksa (ör. üyelik istiyorsa) ilan_mi true, lise_durumu "belirsiz" olsun. JSON biçimi:
-{{"ilan_mi":true,"uygun_kadrolar":[{{"unvan":"","sart":"","lise_belli":true}}],"kurum":"bakanlık veya kurum","kontenjan":"","branslar":"","puan_turu":"","taban_puan":"","son_basvuru":"","sartlar":["her kadronun şartı ayrı madde, kadro adıyla"],"aciklama":"3-5 cümlelik geniş özet"}}
+{{"ilan_mi":true,"ayrinti_var":true,"uygun_kadrolar":[{{"unvan":"","sart":"","lise_belli":true}}],"kurum":"bakanlık veya kurum","kontenjan":"","branslar":"","puan_turu":"","taban_puan":"","son_basvuru":"","sartlar":["her kadronun şartı ayrı madde, kadro adıyla"],"aciklama":"3-5 cümlelik geniş özet"}}
 uygun_kadrolar: YALNIZCA şu unvanlardan olan ve meslek lisesi bilişim teknolojileri (yazılım) mezununun başvurabileceği kadrolar: "Destek Personeli", "Bilgisayar Teknisyeni", "Büro Personeli", "Bilgisayar İşletmeni", "Veri Hazırlama ve Kontrol İşletmeni". unvan alanına bu adlardan birini aynen yaz.
 Ön lisans veya lisans (P93, P3) isteyen kadroları, başka bölüm şartı olanları ekleme. Unvan uyuyor ama öğrenim şartı yazmıyorsa ekle ve lise_belli false yap. Uyan yoksa boş liste ver.
+ayrinti_var: metinde bu ilanın kadro ve başvuru şartları gerçekten yazıyorsa true, yalnızca başlık veya menü yazıları varsa false.
 BAŞLIK: {baslik}
 METİN:
 {metin}"""
@@ -103,6 +104,15 @@ def kaynak2():  # açık başvurular ilk sayfalarda, son güne göre sıralı
                 yield f"{ad}: {yazi}", urljoin(SITE2, html.unescape(m[1])), ""
         time.sleep(2)
 
+def kaynak3():  # resmî Kariyer Kapısı beslemesi
+    for oge in ET.fromstring(indir("https://kariyerkapisi.gov.tr/rss").strip()).iter("item"):
+        yield oge.findtext("title", "").strip(), oge.findtext("link", "").strip(), oge.findtext("pubDate", "")[:16]
+
+def baslik_uygun(baslik):
+    b = kucuk(baslik)
+    return (bool(re.search(r"sözleşmeli personel|büro|destek|teknisyen|işletmen|veri hazırlama", b))
+            and not re.search(r"bilişim personeli|öğretim|akadem|müfettiş|uzman|mühendis|gemi adamı|iptal", b))
+
 def tum_metin(url):
     s = indir(url).decode("utf-8", "replace")
     s = re.sub(r"<(script|style|nav|footer|select)\b.*?</\1>", " ", s, flags=re.S | re.I)
@@ -111,7 +121,7 @@ def tum_metin(url):
 def calistir():
     kayit = json.loads(KAYIT.read_text(encoding="utf-8")) if KAYIT.exists() else {}
     adaylar = []
-    for kaynak, oku in ((kaynak1, sayfa_metni), (kaynak2, tum_metin)):
+    for kaynak, oku in ((kaynak1, sayfa_metni), (kaynak2, tum_metin), (kaynak3, tum_metin)):
         try:
             liste = [(b, l, t, oku) for b, l, t in kaynak() if l not in kayit]
             print(kaynak.__name__, len(liste), "işlenmemiş ilan")
@@ -125,6 +135,12 @@ def calistir():
         try:
             o = ozetle(baslik, oku(link))
             o.update(baslik=baslik, link=link, zaman=time.time(), tarih=tarih)
+            if "IlanDetay" in link and not o.get("ayrinti_var"):
+                o["ilan_mi"] = False  # detay okunamadı: tekrar karşılaştırmasına katma
+                if baslik_uygun(baslik):
+                    post(f"https://api.telegram.org/bot{os.environ['TELEGRAM_TOKEN']}/sendMessage",
+                         {"chat_id": os.environ["TELEGRAM_CHAT"],
+                          "text": f"❓ Kariyer Kapısı, şartları kontrol et\n{baslik}\n{link}"})
             if o["ilan_mi"] and kadrolar(o) and not suresi_gecti(o):
                 if not any(v.get("ilan_mi") and ayni(v, o) for v in kayit.values()):
                     post(f"https://api.telegram.org/bot{os.environ['TELEGRAM_TOKEN']}/sendMessage",
