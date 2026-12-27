@@ -108,6 +108,22 @@ def kaynak3():  # resmî Kariyer Kapısı beslemesi
     for oge in ET.fromstring(indir("https://kariyerkapisi.gov.tr/rss").strip()).iter("item"):
         yield oge.findtext("title", "").strip(), oge.findtext("link", "").strip(), oge.findtext("pubDate", "")[:16]
 
+def tarayici_metni(url):  # sayfayı gerçek tarayıcıda açar, JavaScript yazıları doldurur
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        tarayici = p.chromium.launch()
+        sayfa = tarayici.new_page()
+        sayfa.goto(url, timeout=60000)
+        try:
+            sayfa.wait_for_load_state("networkidle", timeout=20000)
+        except Exception:
+            pass
+        sayfa.wait_for_timeout(3000)
+        metin = sayfa.inner_text("body")
+        tarayici.close()
+    print("Okunan karakter:", len(metin), url)
+    return metin[:15000]
+
 def baslik_uygun(baslik):
     b = kucuk(baslik)
     return (bool(re.search(r"sözleşmeli personel|büro|destek|teknisyen|işletmen|veri hazırlama", b))
@@ -121,9 +137,9 @@ def tum_metin(url):
 def calistir():
     kayit = json.loads(KAYIT.read_text(encoding="utf-8")) if KAYIT.exists() else {}
     adaylar = []
-    for kaynak, oku in ((kaynak1, sayfa_metni), (kaynak2, tum_metin), (kaynak3, tum_metin)):
+    for kaynak, oku in ((kaynak1, sayfa_metni), (kaynak2, tum_metin), (kaynak3, tarayici_metni)):
         try:
-            liste = [(b, l, t, oku) for b, l, t in kaynak() if l not in kayit]
+            liste = [(b, l, t, oku) for b, l, t in kaynak() if l not in kayit or ("IlanDetay" in l and "tarayici" not in kayit[l])]
             print(kaynak.__name__, len(liste), "işlenmemiş ilan")
             adaylar.append(liste[:8])
         except Exception as hata:
@@ -135,6 +151,8 @@ def calistir():
         try:
             o = ozetle(baslik, oku(link))
             o.update(baslik=baslik, link=link, zaman=time.time(), tarih=tarih)
+            if "IlanDetay" in link:
+                o["tarayici"] = True
             if "IlanDetay" in link and not o.get("ayrinti_var"):
                 o["ilan_mi"] = False  # detay okunamadı: tekrar karşılaştırmasına katma
                 if baslik_uygun(baslik):
