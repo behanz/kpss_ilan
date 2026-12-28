@@ -121,7 +121,7 @@ def tarayici_metni(url):  # sayfayı gerçek tarayıcıda açar, JavaScript yaz�
         sayfa.wait_for_timeout(3000)
         metin = sayfa.inner_text("body")
         tarayici.close()
-    print("Okunan karakter:", len(metin), url)
+    print("Okunan karakter:", len(metin), url, metin)
     return metin[:15000]
 
 def baslik_uygun(baslik):
